@@ -193,6 +193,16 @@ pub fn pipeline_support(sdk: Sdk) -> Result<std::collections::BTreeMap<String, S
         let asset = Inspection::get(asset).context("Missing pipeline runtime")?;
         files.insert(destination.into(), String::from_utf8(asset.data.to_vec())?);
     }
+    if matches!(
+        sdk,
+        Sdk::Purescript | Sdk::Gleam | Sdk::Rescript | Sdk::Clojurescript
+    ) {
+        let inspector = Inspection::get("index.mjs").context("Missing SDK inspection tool")?;
+        files.insert(
+            ".sdk/inspection/index.mjs".into(),
+            String::from_utf8(inspector.data.to_vec())?,
+        );
+    }
     let names: &[&str] = match sdk {
         Sdk::Purescript => &["src/FluentCI/Flow.purs", "src/FluentCI/Flow.js"],
         Sdk::Gleam => &["src/fluentci/flow.gleam", "src/flow_ffi.mjs"],

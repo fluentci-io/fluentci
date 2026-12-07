@@ -122,6 +122,53 @@ export const cached = (task, inputs, outputs, toolchain) =>
 export const withCacheDirectory = (plan, cache_dir) =>
   frozen({ ...plan, cache_dir });
 
+export const withInheritedEnv = (plan, inherit_env) =>
+  frozen({ ...plan, inherit_env });
+export const withResourceDirectory = (plan, resource_dir) =>
+  frozen({ ...plan, resource_dir });
+export const withMaxServices = (plan, max_services) =>
+  frozen({ ...plan, max_services });
+export const withWorkspace = (plan, source, inputs) =>
+  frozen({
+    ...plan,
+    workspace: frozen({ source, inputs: frozen([...inputs]) }),
+  });
+export const withSharedResources = (task, resources) =>
+  frozen({ ...task, shared_resources: frozen([...resources]) });
+export const install = (id, cwd, provider, packages) =>
+  frozen({
+    ...task(id, "", [], cwd),
+    package_install: frozen({
+      provider: frozen({ ...provider }),
+      packages: frozen([...packages]),
+    }),
+  });
+export const withPackageEnvironment = (task, providers) =>
+  frozen({
+    ...task,
+    package_environment: frozen(
+      providers.map((provider) => frozen({ ...provider })),
+    ),
+  });
+export const cachedWithOptions = (
+  task,
+  inputs,
+  outputs,
+  toolchain,
+  files,
+  relocatable,
+) => {
+  const value = cached(task, inputs, outputs, toolchain);
+  return frozen({
+    ...value,
+    cache: frozen({
+      ...value.cache,
+      toolchain_files: frozen([...files]),
+      relocatable,
+    }),
+  });
+};
+
 const policy = (value, update) =>
   frozen({ ...value, policy: frozen({ ...value.policy, ...update }) });
 export const retry = (value, attempts, delayMs) =>

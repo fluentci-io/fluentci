@@ -7,6 +7,7 @@ import {
   dependencyInterfaces,
   addDependencyInterfaces,
 } from "../dependencies.mjs";
+import { buildPlugin } from "../index.mjs";
 import { programFor } from "../adapters/typescript.mjs";
 
 test("dependency WIT imports retain qualified identities without alias annotations", async (t) => {
@@ -70,5 +71,30 @@ test("installed declarations provide real editor completions and reject invalid 
   assert.throws(
     () => programFor(entry, root),
     /not assignable to type 'number'/,
+  );
+});
+
+test("component export inspection follows a compiled binding that imports the pipeline runtime", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "fluentci-compiled-flow-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "build"));
+  await writeFile(
+    join(root, "build/plugin.cjs"),
+    'const runtime = require("fluentci:pipeline"); exports.hello = () => runtime.pipeline("ci").name;',
+  );
+  await writeFile(
+    join(root, "entry.mjs"),
+    'import native from "./build/plugin.cjs"; export function hello() { return native.hello(); }',
+  );
+  await mkdir(join(root, "dist"));
+  await writeFile(
+    join(root, "dist/clojurescript-interface.json"),
+    '{"functions":{}}',
+  );
+  // The compiler interface is deliberately empty. Its diagnostic establishes
+  // that esbuild resolved the entry surface and discovered the named export.
+  await assert.rejects(
+    buildPlugin({ root, sdk: "clojurescript", runtime: "component" }),
+    /hello: missing fresh ClojureScript compiler interface/,
   );
 });

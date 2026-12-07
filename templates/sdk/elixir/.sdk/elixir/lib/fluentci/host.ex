@@ -64,6 +64,7 @@ defmodule FluentCI.Host do
   @spec package_environment(Task.t(), [map()]) :: Task.t()
   @spec jobs(Plan.t(), pos_integer()) :: Plan.t()
   @spec max_services(Plan.t(), pos_integer()) :: Plan.t()
+  @spec inherit_env(Plan.t(), boolean()) :: Plan.t()
   @spec fail_fast(Plan.t(), boolean()) :: Plan.t()
   @spec cache_dir(Plan.t(), String.t() | nil) :: Plan.t()
   @spec resource_dir(Plan.t(), String.t() | nil) :: Plan.t()
@@ -81,7 +82,7 @@ defmodule FluentCI.Host do
     def unquote(field)(%Task{} = task, value), do: put(task, unquote(field), value)
   end
 
-  for field <- [:jobs, :max_services, :fail_fast, :cache_dir, :resource_dir] do
+  for field <- [:jobs, :max_services, :inherit_env, :fail_fast, :cache_dir, :resource_dir] do
     def unquote(field)(%Plan{} = plan, value), do: put(plan, unquote(field), value)
   end
 
@@ -212,9 +213,8 @@ defmodule FluentCI.Host do
   defp provider_schema do
     {:object,
      %{
-       manager: {:enum, ["homebrew", "macports", "freebsd", "netbsd", "openbsd"]},
-       backend: {:enum, ["native", "rust"]}
-     }, %{executable: :nonempty}}
+       manager: {:enum, ["homebrew", "macports", "freebsd", "netbsd", "openbsd"]}
+     }, %{backend: {:enum, ["native", "rust"]}, executable: :nonempty}}
   end
 
   defp probe_schema do
@@ -272,7 +272,7 @@ defmodule FluentCI.Host do
     {:object,
      %{
        version: {:enum, [1]},
-       inherit_env: {:enum, [false]},
+       inherit_env: :boolean,
        jobs: :positive,
        max_services: :positive,
        fail_fast: :boolean,
@@ -401,7 +401,11 @@ defmodule FluentCI.Host do
           if(install, do: [task.package_install.provider], else: [])
 
       valid =
-        valid and Enum.all?(providers, &(&1.backend == "native" or &1.manager == "macports"))
+        valid and
+          Enum.all?(
+            providers,
+            &(Map.get(&1, :backend, "native") == "native" or &1.manager == "macports")
+          )
 
       if valid, do: {:cont, :ok}, else: {:halt, {:error, {:invalid_task, task.id}}}
     end)

@@ -108,6 +108,7 @@ pub opaque type Plan {
     jobs: Int,
     max_services: Int,
     fail_fast: Bool,
+    inherit_env: Bool,
     cache_dir: Option(String),
     resource_dir: Option(String),
     workspace: Option(#(String, List(String))),
@@ -355,6 +356,7 @@ pub fn plan(tasks: List(Task)) -> Plan {
     jobs: 1,
     max_services: 8,
     fail_fast: True,
+    inherit_env: False,
     cache_dir: None,
     resource_dir: None,
     workspace: None,
@@ -367,6 +369,10 @@ pub fn with_jobs(plan: Plan, jobs: Int) -> Plan {
 
 pub fn with_max_services(plan: Plan, count: Int) -> Plan {
   Plan(..plan, max_services: count)
+}
+
+pub fn with_inherited_env(plan: Plan, enabled: Bool) -> Plan {
+  Plan(..plan, inherit_env: enabled)
 }
 
 pub fn with_fail_fast(plan: Plan, enabled: Bool) -> Plan {
@@ -609,7 +615,7 @@ pub fn compile(plan: Plan) -> Result(String, PlanError) {
     True, True, True, Error(_) -> {
       let fields = [
         #("version", "1"),
-        #("inherit_env", "false"),
+        #("inherit_env", boolean(plan.inherit_env)),
         #("jobs", int.to_string(plan.jobs)),
         #("max_services", int.to_string(plan.max_services)),
         #("fail_fast", boolean(plan.fail_fast)),

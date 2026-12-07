@@ -2,6 +2,9 @@
 type matrixCase<'a>
 type task
 type plan
+type manager = [#homebrew | #macports | #freebsd | #netbsd | #openbsd]
+type backend = [#native | #rust]
+type provider = {manager: manager, backend?: backend, executable?: string}
 type taskResult = {id: string, status: string, stdout: string, stderr: string}
 type runResult = {outcome: string, tasks: array<taskResult>}
 
@@ -15,6 +18,14 @@ type runResult = {outcome: string, tasks: array<taskResult>}
 @module("./matrix_ffi.mjs") external afterJobs: (task, array<task>) => task = "after"
 @module("./matrix_ffi.mjs") external parallel: (array<task>, int) => plan = "parallel"
 @module("./matrix_ffi.mjs") external withCacheDirectory: (plan, string) => plan = "withCacheDirectory"
+@module("./matrix_ffi.mjs") external withInheritedEnv: (plan, bool) => plan = "withInheritedEnv"
+@module("./matrix_ffi.mjs") external withResourceDirectory: (plan, string) => plan = "withResourceDirectory"
+@module("./matrix_ffi.mjs") external withMaxServices: (plan, int) => plan = "withMaxServices"
+@module("./matrix_ffi.mjs") external withWorkspace: (plan, string, array<string>) => plan = "withWorkspace"
+@module("./matrix_ffi.mjs") external withSharedResources: (task, array<string>) => task = "withSharedResources"
+@module("./matrix_ffi.mjs") external install: (string, string, provider, array<string>) => task = "install"
+@module("./matrix_ffi.mjs") external withPackageEnvironment: (task, array<provider>) => task = "withPackageEnvironment"
+@module("./matrix_ffi.mjs") external cachedWithOptions: (task, array<string>, array<string>, string, array<string>, bool) => task = "cachedWithOptions"
 @module("./matrix_ffi.mjs") external withFailFast: (plan, bool) => plan = "withFailFast"
 @module("./matrix_ffi.mjs") external compile: plan => string = "compile"
 @module("./matrix_ffi.mjs") external productImpl: (array<matrixCase<'a>>, array<matrixCase<'b>>, array<matrixCase<('a, 'b)>> => result<array<matrixCase<('a, 'b)>>, string>, string => result<array<matrixCase<('a, 'b)>>, string>) => result<array<matrixCase<('a, 'b)>>, string> = "product"
