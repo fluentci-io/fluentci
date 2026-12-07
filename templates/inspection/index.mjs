@@ -45,7 +45,10 @@ export async function buildPlugin({
     platform: "neutral",
     write: false,
     metafile: true,
-    external: runtime === "component" ? ["fluentci:dependency/*"] : [],
+    external:
+      runtime === "component"
+        ? ["fluentci:dependency/*", "fluentci:pipeline"]
+        : [],
     outfile: join(directory, "surface.js"),
   });
   const names = Object.values(exports.metafile.outputs)
