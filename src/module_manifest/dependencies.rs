@@ -204,6 +204,54 @@ pub(crate) fn install_artifact(
     Ok(artifact)
 }
 
+fn is_javascript_binding(path: &str) -> bool {
+    matches!(
+        Path::new(path).extension().and_then(|ext| ext.to_str()),
+        Some("ts" | "mts" | "cts" | "js" | "mjs" | "cjs")
+    )
+}
+
+/// Module specifier for `target` relative to `from_dir`, both relative to the
+/// module source root. Always POSIX separators so the result is a valid
+/// JavaScript specifier on every platform.
+fn relative_module_specifier(from_dir: &Path, target: &Path) -> String {
+    let normal = |path: &Path| {
+        path.components()
+            .filter_map(|component| match component {
+                std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let from = normal(from_dir);
+    let target = normal(target);
+    let common = from
+        .iter()
+        .zip(&target)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut parts = vec!["..".to_string(); from.len() - common];
+    parts.extend(target[common..].iter().cloned());
+    if parts.first().is_some_and(|part| part != "..") {
+        parts.insert(0, ".".to_string());
+    }
+    parts.join("/")
+}
+
+fn pipeline_runtime(absolute: &str, path: &str) -> String {
+    if is_javascript_binding(path) {
+        // Serializing a string cannot fail; keep the absolute form as a
+        // defensive fallback rather than propagating a new error path.
+        serde_json::to_string(&relative_module_specifier(
+            Path::new(path).parent().unwrap_or_else(|| Path::new("")),
+            Path::new(".sdk/inspection/composition-runtime.mjs"),
+        ))
+        .unwrap_or_else(|_| absolute.to_string())
+    } else {
+        absolute.to_string()
+    }
+}
+
 fn install_pipeline_sources(source: &Path, files: BTreeMap<String, String>) -> Result<()> {
     let inventory = source.join(".fluentci/dependencies/pipeline-files.json");
     let previous: BTreeMap<String, String> = if inventory.exists() {
@@ -217,6 +265,11 @@ fn install_pipeline_sources(source: &Path, files: BTreeMap<String, String>) -> R
     let files = files
         .into_iter()
         .map(|(path, content)| {
+            // JavaScript-family bindings resolve a relative specifier, so emit
+            // one: an absolute checkout path in a tracked binding file breaks
+            // every other clone (and Windows separators). Other loaders
+            // (ReScript @module, ClojureScript require) keep the absolute path.
+            let runtime = pipeline_runtime(&runtime, &path);
             (
                 path,
                 content
@@ -281,4 +334,73 @@ fn install_pipeline_sources(source: &Path, files: BTreeMap<String, String>) -> R
     }
     crate::modules::write_if_changed(&inventory, &serde_json::to_vec_pretty(&next)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_specifiers() {
+        let target = Path::new(".sdk/inspection/composition-runtime.mjs");
+        assert_eq!(
+            relative_module_specifier(Path::new(".sdk/typescript/src"), target),
+            "../../inspection/composition-runtime.mjs"
+        );
+        assert_eq!(
+            relative_module_specifier(Path::new("fluentci_modules"), target),
+            "../.sdk/inspection/composition-runtime.mjs"
+        );
+        assert_eq!(
+            relative_module_specifier(Path::new("fluentci_modules/foo"), target),
+            "../../.sdk/inspection/composition-runtime.mjs"
+        );
+        assert_eq!(
+            relative_module_specifier(Path::new(".sdk/inspection"), target),
+            "./composition-runtime.mjs"
+        );
+        assert_eq!(
+            relative_module_specifier(Path::new(""), target),
+            "./.sdk/inspection/composition-runtime.mjs"
+        );
+    }
+
+    #[test]
+    fn javascript_binding_extensions() {
+        assert!(is_javascript_binding(".sdk/typescript/src/flow.ts"));
+        assert!(is_javascript_binding("fluentci_modules/foo/bindings.mjs"));
+        assert!(!is_javascript_binding("src/Flow.res"));
+        assert!(!is_javascript_binding("src/fluentci/flow.cljs"));
+        assert!(!is_javascript_binding("src/fluentci/flow.py"));
+    }
+
+    #[test]
+    fn install_uses_relative_specifier_for_javascript_bindings() -> Result<()> {
+        let source = tempfile::tempdir()?;
+        let mut files = BTreeMap::new();
+        files.insert(
+            ".sdk/typescript/src/flow.ts".to_string(),
+            "export {} from 'fluentci:pipeline';".to_string(),
+        );
+        files.insert(
+            "src/Flow.res".to_string(),
+            "@module(\"fluentci:pipeline\")".to_string(),
+        );
+        install_pipeline_sources(source.path(), files.clone())?;
+        let ts = std::fs::read_to_string(source.path().join(".sdk/typescript/src/flow.ts"))?;
+        assert!(
+            ts.contains("\"../../inspection/composition-runtime.mjs\""),
+            "{ts}"
+        );
+        let res_module = std::fs::read_to_string(source.path().join("src/Flow.res"))?;
+        let absolute = source
+            .path()
+            .join(".sdk/inspection/composition-runtime.mjs")
+            .to_string_lossy()
+            .into_owned();
+        assert!(res_module.contains(&absolute), "{res_module}");
+        // A second install over the recorded inventory is a no-op rewrite.
+        install_pipeline_sources(source.path(), files)?;
+        Ok(())
+    }
 }
