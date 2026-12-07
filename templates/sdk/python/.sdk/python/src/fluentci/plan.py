@@ -10,6 +10,30 @@ class Cache:
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     toolchain: str
+    toolchain_files: tuple[str, ...] = ()
+    relocatable: bool = False
+
+@dataclass(frozen=True, slots=True)
+class Provider:
+    manager: Literal["homebrew", "macports", "freebsd", "netbsd", "openbsd"]
+    backend: Literal["native", "rust"] = "native"
+    executable: str | None = None
+
+    def to_dict(self) -> dict[str, str]:
+        value: dict[str, str] = {"manager": self.manager, "backend": self.backend}
+        if self.executable is not None:
+            value["executable"] = self.executable
+        return value
+
+@dataclass(frozen=True, slots=True)
+class Install:
+    provider: Provider
+    packages: tuple[str, ...]
+
+@dataclass(frozen=True, slots=True)
+class Workspace:
+    source: str
+    inputs: tuple[str, ...]
 
 FileValue: TypeAlias = str | int | float | bool | None | list["FileValue"] | dict[str, "FileValue"]
 
@@ -75,6 +99,9 @@ class Task:
     primitive: tuple[tuple[str, Any], ...] | None = None
     file_operation: tuple[tuple[str, Any], ...] | None = None
     env_files: tuple[str, ...] = ()
+    shared_resources: tuple[str, ...] = ()
+    package_install: Install | None = None
+    package_environment: tuple[Provider, ...] = ()
 
     def with_env(self, key: str, value: str) -> Task:
         return replace(self, env=(*self.env, (key, value)))
@@ -86,6 +113,16 @@ class Task:
             value["timeout_ms"] = self.timeout_ms
         if self.cache is not None:
             value["cache"] = {"inputs": list(self.cache.inputs), "outputs": list(self.cache.outputs), "toolchain": self.cache.toolchain}
+            if self.cache.toolchain_files:
+                value["cache"]["toolchain_files"] = list(self.cache.toolchain_files)
+            if self.cache.relocatable:
+                value["cache"]["relocatable"] = True
+        if self.shared_resources:
+            value["shared_resources"] = list(self.shared_resources)
+        if self.package_install is not None:
+            value["package_install"] = {"provider": self.package_install.provider.to_dict(), "packages": list(self.package_install.packages)}
+        if self.package_environment:
+            value["package_environment"] = [provider.to_dict() for provider in self.package_environment]
         if self.resources:
             value["resources"] = list(self.resources)
         if self.resource_wait_timeout_ms is not None:
@@ -147,6 +184,10 @@ class Plan:
     jobs: int = 1
     fail_fast: bool = True
     cache_dir: str | None = None
+    inherit_env: bool = False
+    resource_dir: str | None = None
+    max_services: int | None = None
+    workspace: Workspace | None = None
 
     def to_dict(self) -> dict[str, Any]:
         if self.jobs < 1:
@@ -154,8 +195,16 @@ class Plan:
         ids = [task.id for task in self.tasks]
         if len(ids) != len(set(ids)) or any(not key for key in ids):
             raise ValueError("tasks require unique, nonempty IDs")
-        value: dict[str, Any] = {"version": 1, "inherit_env": False, "jobs": self.jobs,
+        value: dict[str, Any] = {"version": 1, "inherit_env": self.inherit_env, "jobs": self.jobs,
                                  "fail_fast": self.fail_fast, "tasks": [task.to_dict() for task in self.tasks]}
+        if self.workspace is not None:
+            value["workspace"] = {"source": self.workspace.source, "inputs": list(self.workspace.inputs)}
+        if self.max_services is not None:
+            if self.max_services < 1:
+                raise ValueError("max_services must be positive")
+            value["max_services"] = self.max_services
+        if self.resource_dir is not None:
+            value["resource_dir"] = self.resource_dir
         if self.cache_dir is not None:
             value["cache_dir"] = self.cache_dir
         return value
